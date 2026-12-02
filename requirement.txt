@@ -1,0 +1,9 @@
+flask
+tensorflow
+librosa
+kagglehub
+pandas
+numpy
+matplotlib
+scikit-learn
+pillow

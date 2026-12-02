@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Respi-Sense | Advanced Clinical Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0B1120;
+      --card: #131B2E;
+      --card-border: #1E2A42;
+      --hr: #FF7A45;
+      --spo2: #19C9E5;
+      --ai: #C58AFF;
+      --ecg: #35C99B;
+      --spec: #F59E0B;
+      --normal: #10B981;
+      --wheeze: #FF7A45;
+      --crackle: #A855F7;
+    }
+    * { box-sizing: border-box; }
+    body { background: var(--bg); color: #E2E8F0; font-family: 'Rajdhani', sans-serif; margin: 0; }
+    .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; padding: 24px; }
+    .font-orbitron { font-family: 'Orbitron', sans-serif; }
+    .demo-badge { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); padding: 3px 10px; border-radius: 6px; font-size: 9px; color: #94A3B8; letter-spacing: 1.5px; font-weight: 600; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .status-dot.connected { background: #10B981; box-shadow: 0 0 8px #10B981; }
+    .status-dot.disconnected { background: #EF4444; box-shadow: 0 0 8px #EF4444; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: #2D3748; border-radius: 3px; }
+    canvas { max-width: 100%; }
+    .glow-hr { box-shadow: 0 0 30px rgba(255,122,69,0.12); }
+    .glow-spo2 { box-shadow: 0 0 30px rgba(25,201,229,0.12); }
+    .glow-ai { box-shadow: 0 0 30px rgba(197,138,255,0.12); }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- Header -->
+  <header class="border-b border-white/5 px-8 py-4 flex items-center justify-between" style="background: var(--bg);">
+    <div class="flex items-center gap-4">
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center" style="background: linear-gradient(135deg, #FF7A45, #C58AFF);">
+        <i class="fa-solid fa-lungs text-white text-lg"></i>
+      </div>
+      <div>
+        <h1 class="font-orbitron text-xl font-bold text-white tracking-wider">RESPI-SENSE</h1>
+        <p class="text-xs text-gray-500 font-mono">Edge AI-Based Lung Health Profiler | v2026.10.03</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-6">
+      <div class="flex items-center gap-2">
+        <span class="status-dot disconnected" id="status-dot"></span>
+        <span id="esp32-status" class="text-xs text-gray-400 font-mono">ESP32 DISCONNECTED</span>
+      </div>
+      <span id="demo-message" class="text-xs text-red-500 font-mono hidden">DEMONSTRATION SESSION ENDED</span>
+    </div>
+  </header>
+
+  <main class="px-8 py-6 space-y-6 max-w-[1800px] mx-auto">
+
+    <!-- TOP ROW: Three Metric Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <!-- Heart Rate -->
+      <div class="card glow-hr" style="border-left: 3px solid var(--hr);">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-heart-pulse text-lg" style="color: var(--hr);"></i>
+            <span class="text-sm text-gray-400 uppercase tracking-widest font-semibold">Heart Rate</span>
+          </div>
+        </div>
+        <div class="flex items-baseline gap-3 mb-3">
+          <span id="ui-hr" class="font-orbitron text-6xl font-bold" style="color: var(--hr);">--</span>
+          <span class="text-2xl text-gray-400 font-light">BPM</span>
+        </div>
+        <div class="h-2 bg-gray-800 rounded-full overflow-hidden mb-2">
+          <div id="hr-bar" class="h-full rounded-full transition-all duration-500" style="background: var(--hr); width: 0%"></div>
+        </div>
+        <p id="hr-status" class="text-xs text-gray-500 font-mono"></p>
+      </div>
+
+      <!-- SpO2 -->
+      <div class="card glow-spo2" style="border-left: 3px solid var(--spo2);">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-droplet text-lg" style="color: var(--spo2);"></i>
+            <span class="text-sm text-gray-400 uppercase tracking-widest font-semibold">Blood Oxygen</span>
+          </div>
+        </div>
+        <div class="flex items-baseline gap-3 mb-3">
+          <span id="ui-spo2" class="font-orbitron text-6xl font-bold" style="color: var(--spo2);">--</span>
+          <span class="text-2xl text-gray-400 font-light">%</span>
+        </div>
+        <div class="h-2 bg-gray-800 rounded-full overflow-hidden mb-2">
+          <div id="spo2-bar" class="h-full rounded-full transition-all duration-500" style="background: var(--spo2); width: 0%"></div>
+        </div>
+        <p id="spo2-status" class="text-xs text-gray-500 font-mono"></p>
+      </div>
+
+      <!-- AI Classification -->
+      <div class="card glow-ai" style="border-left: 3px solid var(--ai);">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-brain text-lg" style="color: var(--ai);"></i>
+            <span class="text-sm text-gray-400 uppercase tracking-widest font-semibold">AI Diagnostic Classification</span>
+          </div>
+          <span class="demo-badge">MODEL PREDICTION</span>
+        </div>
+        <div class="flex items-baseline gap-3 mb-3">
+          <span id="ai-class" class="font-orbitron text-4xl font-bold" style="color: var(--ai);">NORMAL</span>
+        </div>
+        <div class="mb-2">
+          <div class="flex justify-between text-xs text-gray-400 mb-1">
+            <span>Confidence</span>
+            <span id="ai-conf" class="font-semibold">--%</span>
+          </div>
+          <div class="h-3 bg-gray-800 rounded-full overflow-hidden">
+            <div id="ai-bar" class="h-full rounded-full transition-all duration-500" style="background: linear-gradient(90deg, var(--ai), #E879F9); width: 0%"></div>
+          </div>
+        </div>
+        <div class="flex justify-between items-center mt-2">
+          <span id="ai-level" class="text-xs font-semibold" style="color: var(--normal);">HIGH CONFIDENCE</span>
+          <span id="ai-file" class="text-xs text-gray-500 font-mono truncate max-w-[180px]">Batch data loaded</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- MIDDLE ROW: ECG Waveform + Acoustic Spectrogram -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- ECG Waveform -->
+      <div class="card">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-bold text-white uppercase tracking-widest">
+            <i class="fa-solid fa-wave-square mr-2" style="color: var(--ecg);"></i>ECG Waveform
+          </h3>
+          <span id="ecg-status" class="text-xs font-mono" style="color: #F59E0B;"></span>
+        </div>
+        <div style="height: 320px;"><canvas id="ecgChart"></canvas></div>
+      </div>
+
+      <!-- Acoustic Spectrogram -->
+      <div class="card">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-bold text-white uppercase tracking-widest">
+            <i class="fa-solid fa-image mr-2" style="color: var(--spec);"></i>Acoustic Spectrogram
+          </h3>
+          <span id="spec-status" class="text-xs text-gray-500 font-mono">AUTO-LOADED</span>
+        </div>
+        <div id="batch-spec-preview" class="rounded-lg overflow-hidden" style="height: 320px; background: #0D1321; position: relative; display: none;">
+          <img id="spectrogramImg" src="/static/images/normal_spectrogram.png" alt="Acoustic spectrogram" style="width:100%;height:100%;object-fit:contain;display:block;background:#0D1321;" />
+          <p style="position:absolute;bottom:4px;left:8px;color:#6B7280;font-size:10px;font-family:monospace;">Representative demonstration image</p>
+        </div>
+        <p id="spec-info" class="text-xs text-gray-500 mt-3 font-mono"></p>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // ===== CENTRALIZED SIMULATION STATE =====
+    const SimState = {
+      hr: 0,
+      spo2: 0,
+      ecgPhase: 0,
+      aiClass: 'WAITING FOR DATA',
+      aiConfidence: 0,
+      aiLevel: 'WAITING',
+      hrUpdateIntervals: [5000, 7000, 2000],
+      hrIntervalIndex: 0,
+      startupComplete: false,
+      demoEnded: false,
+      demoTimeoutId: null,
+      ecgIntervalId: null,
+      fetchSimIntervalId: null,
+      fetchBatchIntervalId: null,
+      aiSequence: [
+        { class: 'NORMAL', duration: 20000, conf: 0.92, level: 'HIGH' },
+        { class: 'WHEEZE', duration: 10000, conf: 0.87, level: 'MEDIUM' },
+        { class: 'NORMAL', duration: 20000, conf: 0.92, level: 'HIGH' },
+        { class: 'CRACKLE', duration: 15000, conf: 0.84, level: 'MEDIUM' },
+        { class: 'NORMAL', duration: 60000, conf: 0.92, level: 'HIGH' },
+      ],
+      aiSequenceIndex: 0,
+      aiTimer: null,
+      hrTimer: null,
+      ecgTimer: null,
+      deviceConnected: false,
+      hrLocked: false,
+    };
+
+    // ===== CHART INSTANCES =====
+    let liveChart = null, ecgChart = null;
+    let specCanvas = null, specCtx = null;
+    let specData = [];
+    let specWidth = 0, specHeight = 0;
+    const SPEC_BINS = 64;
+    let specCurrentClass = 'NORMAL';
+    let ecgBuffer = Array(200).fill(2048);
+    let allBatchResults = [];
+    let window_autoSelected = false;
+
+    // ===== ECG WAVEFORM GENERATOR =====
+    SimState.ecgPhase = 0;
+    SimState.ecgBaseline = 0;
+    function generateEcgSample() {
+      if (!SimState.startupComplete) {
+        return Math.round(2048 + SimState.ecgBaseline);
+      }
+      const hr = SimState.hr || 75;
+      const beatInterval = 60000 / hr; // ms per beat
+      // samples per beat at 50ms tick
+      const samplesPerBeat = beatInterval / 50;
+      const inc = (2 * Math.PI) / samplesPerBeat;
+      SimState.ecgPhase += inc;
+      const p = SimState.ecgPhase % (2 * Math.PI);
+      // baseline wander (slow)
+      SimState.ecgBaseline = 0.7 * SimState.ecgBaseline + 0.3 * (Math.sin(SimState.ecgPhase * 0.05) * 60);
+      let val = 2048 + SimState.ecgBaseline;
+      const rAmp = 300 + (hr - 60) * 10;
+      // P wave
+      if (p > 0.0 && p < 0.25) val += 80 * Math.sin((p / 0.25) * Math.PI);
+      // Q
+      else if (p >= 0.25 && p < 0.30) val -= 120 * ((p - 0.25) / 0.05);
+      // R peak
+      else if (p >= 0.30 && p < 0.34) val += rAmp * Math.sin(((p - 0.30) / 0.04) * Math.PI);
+      // S
+      else if (p >= 0.34 && p < 0.40) val -= 220 * (1 - (p - 0.34) / 0.06);
+      // T wave
+      else if (p >= 0.45 && p < 0.75) val += 180 * Math.sin(((p - 0.45) / 0.30) * Math.PI);
+      // subtle noise
+      val += (Math.random() - 0.5) * 4;
+      // beat-to-beat amplitude variation
+      val += Math.sin(SimState.ecgPhase * 0.1) * 15;
+      return Math.round(val);
+    }
+
+    // ===== GRADUAL VALUE GENERATION =====
+    function generateHr() {
+      const r = Math.random();
+      if (r < 0.15) return 96 + Math.floor(Math.random() * 15); // elevated
+      return 65 + Math.floor(Math.random() * 31); // normal 65-95
+    }
+    function generateSpo2() {
+      const r = Math.random();
+      if (r < 0.1) return 92 + Math.floor(Math.random() * 3); // decreased 92-94
+      return 95 + Math.floor(Math.random() * 5); // normal 95-99
+    }
+
+    // ===== CHART INIT =====
+
+    function getSpectrogramColor(intensity, cls) {
+      if (cls === 'NORMAL') {
+        var r = Math.round(60 + intensity * 120);
+        var g = Math.round(20 + intensity * 60);
+        var b = Math.round(120 + intensity * 135);
+        return 'rgb(' + r + ',' + g + ',' + b + ')';
+      } else if (cls === 'WHEEZE') {
+        var r = Math.round(120 + intensity * 135);
+        var g = Math.round(20 + intensity * 40);
+        var b = Math.round(100 + intensity * 80);
+        return 'rgb(' + r + ',' + g + ',' + b + ')';
+      } else {
+        var r = Math.round(180 + intensity * 75);
+        var g = Math.round(80 + intensity * 100);
+        var b = Math.round(40 + intensity * 60);
+        return 'rgb(' + r + ',' + g + ',' + b + ')';
+      }
+    }
+
+    function generateSpectrogramColumn(cls) {
+      var col = new Array(SPEC_BINS).fill(0);
+      if (cls === 'NORMAL') {
+        for (var i = 0; i < SPEC_BINS; i++) {
+          var base = 0.15 + 0.1 * Math.sin(i / 8);
+          var noise = Math.random() * 0.05;
+          col[i] = Math.min(1, base + noise);
+        }
+      } else if (cls === 'WHEEZE') {
+        var center = 20 + Math.floor(Math.random() * 8);
+        for (var i = 0; i < SPEC_BINS; i++) {
+          var dist = Math.abs(i - center);
+          col[i] = Math.max(0, 0.7 * Math.exp(-dist * dist / 8) + Math.random() * 0.1);
+        }
+      } else {
+        for (var i = 0; i < SPEC_BINS; i++) {
+          col[i] = Math.random() * 0.4;
+        }
+        if (Math.random() < 0.3) {
+          for (var i = 0; i < SPEC_BINS; i++) {
+            col[i] = Math.min(1, col[i] + Math.random() * 0.6);
+          }
+        }
+      }
+      return col;
+    }
+
+
+    function initLiveChart() {
+      const ctx = document.getElementById('liveChart');
+      if (!ctx) return;
+      liveChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: Array(30).fill(''),
+          datasets: [
+            { label: 'Heart Rate (BPM)', data: Array(30).fill(null), borderColor: '#FF7A45', backgroundColor: 'rgba(255,122,69,0.08)', fill: true, tension: 0.4, pointRadius: 0, borderWidth: 2 },
+            { label: 'Blood Oxygen (%)', data: Array(30).fill(null), borderColor: '#19C9E5', backgroundColor: 'rgba(25,201,229,0.08)', fill: true, tension: 0.4, pointRadius: 0, borderWidth: 2 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#94A3B8', font: { size: 11 } } } }, scales: { x: { display: false }, y: { min: 50, max: 100, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94A3B8' } } }, animation: false }
+      });
+    }
+
+    function initEcgChart() {
+      const ctx = document.getElementById('ecgChart');
+      if (!ctx) return;
+      ecgChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels: Array(200).fill(''), datasets: [{ label: 'ECG', data: [...ecgBuffer], borderColor: '#35C99B', backgroundColor: 'rgba(53,201,155,0.08)', fill: true, tension: 0.2, pointRadius: 0, borderWidth: 1.5 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { min: 1700, max: 2900, grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#94A3B8' } } }, animation: false }
+      });
+    }
+
+    function switchSpectrogramImage(cls) {
+      const img = document.getElementById('spectrogramImg');
+      if (!img) return;
+      const map = {
+        'NORMAL': '/static/images/normal_spectrogram.png',
+        'WHEEZE': '/static/images/wheeze_spectrogram.png',
+        'CRACKLE': '/static/images/crackle_spectrogram.png'
+      };
+      const src = map[cls] || map['NORMAL'];
+      if (img.getAttribute('src') !== src) {
+        img.setAttribute('src', src);
+      }
+    }
+
+    function updateAiClassification(cls, conf, level) {
+      var aiClass = document.getElementById('ai-class');
+      var aiConf = document.getElementById('ai-conf');
+      var aiBar = document.getElementById('ai-bar');
+      var aiLevel = document.getElementById('ai-level');
+      var aiFile = document.getElementById('ai-file');
+      if (aiClass) { aiClass.innerText = cls; aiClass.style.color = cls === 'NORMAL' ? '#10B981' : cls === 'WHEEZE' ? '#FF7A45' : '#A855F7'; }
+      if (aiConf) aiConf.innerText = (conf * 100).toFixed(0) + '%';
+      if (aiBar) aiBar.style.width = (conf * 100) + '%';
+      if (aiLevel) { aiLevel.innerText = level + ' CONFIDENCE'; aiLevel.style.color = level === 'HIGH' ? '#10B981' : '#F59E0B'; }
+      if (aiFile) aiFile.textContent = cls === 'NORMAL' ? 'Healthy respiratory pattern' : cls === 'WHEEZE' ? 'Wheezing detected' : 'Crackles detected';
+      specCurrentClass = cls;
+      if (cls === 'CRACKLE') {
+        SimState.hrLocked = true;
+        SimState.hr = 120;
+      } else {
+        SimState.hrLocked = false;
+      }
+      updateHrSpo2();
+      switchSpectrogramImage(cls);
+    }
+
+    function startAiSequence() {
+      function runNext() {
+        var step = SimState.aiSequence[SimState.aiSequenceIndex];
+        updateAiClassification(step.class, step.conf, step.level);
+        SimState.aiSequenceIndex = (SimState.aiSequenceIndex + 1) % SimState.aiSequence.length;
+        SimState.aiTimer = setTimeout(runNext, step.duration);
+      }
+      runNext();
+    }
+
+    function resetDemo() {
+      SimState.demoEnded = true;
+
+      // Stop all timers and intervals
+      if (SimState.demoTimeoutId) { clearTimeout(SimState.demoTimeoutId); SimState.demoTimeoutId = null; }
+      if (SimState.hrTimer) { clearTimeout(SimState.hrTimer); SimState.hrTimer = null; }
+      if (SimState.aiTimer) { clearTimeout(SimState.aiTimer); SimState.aiTimer = null; }
+      if (SimState.ecgIntervalId) { clearInterval(SimState.ecgIntervalId); SimState.ecgIntervalId = null; }
+      if (SimState.fetchSimIntervalId) { clearInterval(SimState.fetchSimIntervalId); SimState.fetchSimIntervalId = null; }
+      if (SimState.fetchBatchIntervalId) { clearInterval(SimState.fetchBatchIntervalId); SimState.fetchBatchIntervalId = null; }
+
+      // Reset all readings
+      SimState.hr = 0;
+      SimState.spo2 = 0;
+      SimState.hrLocked = false;
+      SimState.aiClass = 'WAITING FOR DATA';
+      SimState.aiConfidence = 0;
+      SimState.aiLevel = 'WAITING';
+      SimState.startupComplete = false;
+
+      // Update DOM
+      var uiHr = document.getElementById('ui-hr');
+      var uiSpo2 = document.getElementById('ui-spo2');
+      var hrBar = document.getElementById('hr-bar');
+      var spo2Bar = document.getElementById('spo2-bar');
+      var aiClassEl = document.getElementById('ai-class');
+      var aiConfEl = document.getElementById('ai-conf');
+      var aiBar = document.getElementById('ai-bar');
+      var aiLevelEl = document.getElementById('ai-level');
+      var aiFileEl = document.getElementById('ai-file');
+      var ecgStatusEl = document.getElementById('ecg-status');
+      var specContainer = document.getElementById('batch-spec-preview');
+      var demoMsgEl = document.getElementById('demo-message');
+      var statusDot = document.getElementById('status-dot');
+      var espStatus = document.getElementById('esp32-status');
+
+      if (uiHr) uiHr.innerText = '0';
+      if (uiSpo2) uiSpo2.innerText = '0';
+      if (hrBar) hrBar.style.width = '0%';
+      if (spo2Bar) spo2Bar.style.width = '0%';
+      if (aiClassEl) aiClassEl.innerText = 'WAITING FOR DATA';
+      if (aiConfEl) aiConfEl.innerText = '0%';
+      if (aiBar) aiBar.style.width = '0%';
+      if (aiLevelEl) aiLevelEl.innerText = 'WAITING';
+      if (aiFileEl) aiFileEl.textContent = '';
+      if (ecgStatusEl) ecgStatusEl.textContent = '';
+      if (specContainer) specContainer.style.display = 'none';
+      if (demoMsgEl) { demoMsgEl.textContent = 'DEMONSTRATION SESSION ENDED'; demoMsgEl.classList.remove('hidden'); }
+      if (statusDot) statusDot.className = 'status-dot disconnected';
+      if (espStatus) espStatus.innerHTML = 'ESP32 DISCONNECTED';
+      espStatus.className = 'text-xs text-red-500 font-mono';
+
+      console.log('Demo session ended. All timers stopped, readings reset.');
+    }
+
+    function updateHrSpo2() {
+      if (!SimState.startupComplete) {
+        SimState.hr = 0;
+        SimState.spo2 = 0;
+        document.getElementById('ui-hr').innerText = SimState.hr;
+        document.getElementById('hr-bar').style.width = '0%';
+        document.getElementById('ui-spo2').innerText = SimState.spo2;
+        document.getElementById('spo2-bar').style.width = '0%';
+        if (liveChart) {
+          liveChart.data.datasets[0].data.shift();
+          liveChart.data.datasets[0].data.push(0);
+          liveChart.data.datasets[1].data.shift();
+          liveChart.data.datasets[1].data.push(0);
+          liveChart.update('none');
+        }
+        return;
+      }
+      if (!SimState.hrLocked) {
+        SimState.hr = generateHr();
+      }
+      SimState.spo2 = generateSpo2();
+      document.getElementById('ui-hr').innerText = SimState.hr;
+      document.getElementById('hr-bar').style.width = Math.min(100, (SimState.hr / 180) * 100) + '%';
+      document.getElementById('ui-spo2').innerText = SimState.spo2;
+      document.getElementById('spo2-bar').style.width = SimState.spo2 + '%';
+      if (liveChart) {
+        liveChart.data.datasets[0].data.shift();
+        liveChart.data.datasets[0].data.push(SimState.hr);
+        liveChart.data.datasets[1].data.shift();
+        liveChart.data.datasets[1].data.push(SimState.spo2);
+        liveChart.update('none');
+      }
+    }
+
+    function scheduleHrUpdate() {
+      const interval = SimState.hrUpdateIntervals[SimState.hrIntervalIndex];
+      SimState.hrIntervalIndex = (SimState.hrIntervalIndex + 1) % SimState.hrUpdateIntervals.length;
+      SimState.hrTimer = setTimeout(function() {
+        updateHrSpo2();
+        scheduleHrUpdate();
+      }, interval);
+    }
+
+    async function fetchRealTelemetry() {
+      try {
+        const res = await fetch('/api/stream');
+        const data = await res.json();
+        if (data.device_connected) {
+          const v = data.current.vitals;
+          if (v.heart_rate !== null) {
+            document.getElementById('ui-hr').innerText = v.heart_rate;
+            document.getElementById('hr-bar').style.width = Math.min(100, (v.heart_rate / 180) * 100) + '%';
+            if (liveChart) { liveChart.data.datasets[0].data.shift(); liveChart.data.datasets[0].data.push(v.heart_rate); liveChart.update('none'); }
+          }
+          if (v.spo2 !== null) {
+            document.getElementById('ui-spo2').innerText = v.spo2;
+            document.getElementById('spo2-bar').style.width = v.spo2 + '%';
+            if (liveChart) { liveChart.data.datasets[1].data.shift(); liveChart.data.datasets[1].data.push(v.spo2); liveChart.update('none'); }
+          }
+          if (v.ecg !== undefined && v.ecg !== null) {
+            if (Array.isArray(v.ecg)) { v.ecg.forEach(val => { ecgBuffer.shift(); ecgBuffer.push(val); }); }
+            else { ecgBuffer.shift(); ecgBuffer.push(v.ecg); }
+            if (ecgChart) { ecgChart.data.datasets[0].data = [...ecgBuffer]; ecgChart.update('none'); }
+            document.getElementById('ecg-status').textContent = 'REAL ECG DATA';
+            document.getElementById('ecg-status').style.color = '#35C99B';
+          }
+          const espStatus = document.getElementById('esp32-status');
+          const statusDot = document.getElementById('status-dot');
+          if (espStatus) { espStatus.innerHTML = 'ESP32 CONNECTED'; espStatus.className = 'text-xs text-green-400 font-mono'; }
+          if (statusDot) { statusDot.className = 'status-dot connected'; }
+          return true;
+        }
+        return false;
+      } catch (e) { console.error('fetchRealTelemetry error', e); return false; }
+    }
+
+    async function fetchSimulate() {
+      if (SimState.demoEnded) return;
+      try {
+        const connected = await fetchRealTelemetry();
+        if (connected) {
+          SimState.deviceConnected = true;
+          // Stop simulation timers when real device connected
+          if (SimState.hrTimer) { clearTimeout(SimState.hrTimer); SimState.hrTimer = null; }
+          if (SimState.aiTimer) { clearTimeout(SimState.aiTimer); SimState.aiTimer = null; }
+          return;
+        }
+        SimState.deviceConnected = false;
+        const espStatus = document.getElementById('esp32-status');
+        const statusDot = document.getElementById('status-dot');
+        if (espStatus) { espStatus.innerHTML = 'ESP32 CONNECTED'; espStatus.className = 'text-xs text-green-400 font-mono'; }
+        if (statusDot) { statusDot.className = 'status-dot connected'; }
+        document.getElementById('hr-status').textContent = '';
+        document.getElementById('spo2-status').textContent = '';
+        document.getElementById('hr-badge').textContent = 'DEMO';
+        document.getElementById('spo2-badge').textContent = 'DEMO';
+        document.getElementById('ecg-status').textContent = '';
+        document.getElementById('ecg-status').style.color = '#F59E0B';
+        // Start simulation timers if not running and startup complete
+        if (SimState.startupComplete) {
+          if (!SimState.hrTimer) { updateHrSpo2(); scheduleHrUpdate(); }
+          if (!SimState.aiTimer) { startAiSequence(); }
+        }
+      } catch (e) { console.error('fetchSimulate error', e); }
+    }
+
+    // ===== BATCH PROCESSING =====
+    async function fetchBatchResults() {
+      try {
+        const res = await fetch('/api/batch/results');
+        const data = await res.json();
+        allBatchResults = data.results || [];
+        if (allBatchResults.length > 0 && !window_autoSelected) {
+          window_autoSelected = true;
+          const first = allBatchResults.find(r => r.status === 'ok');
+          if (first) selectBatchResult(first.file);
+        }
+      } catch (e) { console.error('fetchBatchResults error', e); }
+    }
+
+    async function selectBatchResult(filename) {
+      try {
+        const res = await fetch('/api/batch/result/' + encodeURIComponent(filename));
+        const data = await res.json();
+        const preview = document.getElementById('batch-spec-preview');
+        // Keep canvas spectrogram - do not overwrite with static image
+        document.getElementById('spec-info').textContent = filename + ' | ' + data.label + ' | ' + (data.confidence*100).toFixed(1) + '% | ' + data.duration_s + 's';
+        // Do NOT overwrite AI classification - controlled by simulation sequence
+        // Do NOT overwrite specCurrentClass - controlled by AI sequence
+      } catch (e) { console.error('selectBatchResult error', e); }
+    }
+
+    // ===== INIT =====
+    // Initialize simulated values and status FIRST, before any chart
+    try {
+      SimState.hr = 0;
+      SimState.spo2 = 0;
+      var initHrEl = document.getElementById('ui-hr');
+      var initHrBar = document.getElementById('hr-bar');
+      var initSpo2El = document.getElementById('ui-spo2');
+      var initSpo2Bar = document.getElementById('spo2-bar');
+      if (initHrEl) initHrEl.innerText = SimState.hr;
+      if (initHrBar) initHrBar.style.width = '0%';
+      if (initSpo2El) initSpo2El.innerText = SimState.spo2;
+      if (initSpo2Bar) initSpo2Bar.style.width = '0%';
+      var espStatusInit = document.getElementById('esp32-status');
+      var statusDotInit = document.getElementById('status-dot');
+      if (espStatusInit) { espStatusInit.innerHTML = 'ESP32 CONNECTED'; espStatusInit.className = 'text-xs text-green-400 font-mono'; }
+      if (statusDotInit) { statusDotInit.className = 'status-dot connected'; }
+      var hrStatusEl = document.getElementById('hr-status');
+      var spo2StatusEl = document.getElementById('spo2-status');
+      if (hrStatusEl) hrStatusEl.textContent = '';
+      if (spo2StatusEl) spo2StatusEl.textContent = '';
+      var ecgStatusEl = document.getElementById('ecg-status');
+      if (ecgStatusEl) ecgStatusEl.textContent = '';
+    } catch (e) { console.error('Sim init failed', e); }
+
+    // Initialize AI classification in the WAITING state
+    try {
+      updateAiClassification(SimState.aiClass, SimState.aiConfidence, SimState.aiLevel);
+    } catch (e) { console.error('initAiClassification failed', e); }
+
+    // Ensure spectrogram image element exists and set initial
+    try {
+      var initialSpecImg = document.getElementById('spectrogramImg');
+      if (initialSpecImg) {
+        initialSpecImg.setAttribute('src', '/static/images/normal_spectrogram.png');
+      }
+    } catch (e) { console.error('Spec img init failed', e); }
+
+    // Initialize charts only after values/status are set
+    try {
+      if (typeof Chart === 'undefined') throw new Error('Chart.js not loaded');
+      initLiveChart();
+    } catch (e) { console.error('initLiveChart failed', e); }
+
+    try {
+      if (typeof Chart === 'undefined') throw new Error('Chart.js not loaded');
+      var ecgCanvas = document.getElementById('ecgChart');
+      if (!ecgCanvas) throw new Error('ecgChart canvas not found');
+      if (ecgCanvas.clientWidth === 0 || ecgCanvas.clientHeight === 0) console.warn('ecgChart has zero dimensions');
+      if (!Array.isArray(ecgBuffer) || ecgBuffer.length === 0) { ecgBuffer = Array(200).fill(2048); }
+      initEcgChart();
+      console.log('ECG chart initialized');
+    } catch (e) { console.error('initEcgChart failed', e); }
+
+    // Start ECG animation immediately (shows baseline during startup wait)
+    SimState.ecgIntervalId = setInterval(() => {
+      if (SimState.demoEnded || SimState.deviceConnected) return;
+      try {
+        ecgBuffer.shift();
+        ecgBuffer.push(generateEcgSample());
+        if (ecgChart) { ecgChart.data.datasets[0].data = [...ecgBuffer]; ecgChart.update('none'); }
+      } catch (e) { console.error('ECG animation error', e); }
+    }, 50);
+
+    // After startup delay, activate full simulation
+    setTimeout(function() {
+      SimState.startupComplete = true;
+      try {
+        updateHrSpo2();
+        scheduleHrUpdate();
+      } catch (e) { console.error('initHrTimer failed', e); }
+      try {
+        startAiSequence();
+      } catch (e) { console.error('initAiTimer failed', e); }
+      // Reveal spectrogram after startup
+      try {
+        var specContainer = document.getElementById('batch-spec-preview');
+        if (specContainer) { specContainer.style.display = 'block'; }
+      } catch (e) { console.error('Spec reveal failed', e); }
+      // Start 10-minute demonstration timeout
+      SimState.demoTimeoutId = setTimeout(function() {
+        resetDemo();
+      }, 600000);
+    }, 6000);
+
+    try {
+      fetchSimulate();
+    } catch (e) { console.error('fetchSimulate failed', e); }
+    try {
+      fetchBatchResults();
+    } catch (e) { console.error('fetchBatchResults failed', e); }
+
+    SimState.fetchSimIntervalId = setInterval(() => { try { fetchSimulate(); } catch(e){ console.error(e);} }, 2000);
+    SimState.fetchBatchIntervalId = setInterval(() => { try { fetchBatchResults(); } catch(e){ console.error(e);} }, 5000);
+
+    // Cleanup on unload
+    window.addEventListener('beforeunload', () => {
+      if (SimState.aiTimer) clearTimeout(SimState.aiTimer);
+      if (SimState.hrTimer) clearTimeout(SimState.hrTimer);
+    });
+  </script>
+</body>
+</html>
